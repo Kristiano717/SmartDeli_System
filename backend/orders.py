@@ -15,7 +15,7 @@ except ImportError:
     ox = None
 
 from sklearn.cluster import KMeans
-from road_network import PUNE_BOUNDS, get_nearest_node, DATA_DIR
+from road_network import PUNE_BOUNDS, get_nearest_node, get_node_coords, DATA_DIR
 
 try:
     from pune_data import get_all_restaurants, get_zone_center
@@ -126,6 +126,19 @@ def _random_location_at_distance(center_lat, center_lng, min_km=2.0, max_km=4.0)
     return lat, lng
 
 
+MAX_CUSTOMER_TRIES = 25
+MAX_CUSTOMER_OFF_ROAD_M = 150
+
+
+def _haversine_m(lat1, lng1, lat2, lng2):
+    """Great-circle distance in metres."""
+    r = 6371000
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = math.radians(lat2 - lat1), math.radians(lng2 - lng1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(a))
+
+
 def generate_orders(G, num_orders=1000, time_span_hours=4, city_name="Pune, India"):
     """
     Generate random delivery orders using real restaurants for the selected city.
@@ -141,12 +154,25 @@ def generate_orders(G, num_orders=1000, time_span_hours=4, city_name="Pune, Indi
         # Pick a random restaurant (real OSM data)
         rest = random.choice(restaurants)
         
-        # Customer is realistic: 2 to 4 km away
-        cust_lat, cust_lng = _random_location_at_distance(rest["lat"], rest["lng"], min_km=2.0, max_km=4.0)
+        # Customer is realistic: 2 to 4 km away. A random point can land outside the
+        # downloaded road network, where the nearest node may be kilometres away and the
+        # rider would stop short of the customer marker. Retry until the point is close
+        # to a road, then place the customer on that road node.
+        cust_lat, cust_lng, cust_node = None, None, None
+        best = None
+        for _ in range(MAX_CUSTOMER_TRIES):
+            lat, lng = _random_location_at_distance(rest["lat"], rest["lng"], min_km=2.0, max_km=4.0)
+            node = get_nearest_node(G, lat, lng)
+            node_lat, node_lng = get_node_coords(G, node)
+            off_road_m = _haversine_m(lat, lng, node_lat, node_lng)
+            if best is None or off_road_m < best[0]:
+                best = (off_road_m, node, node_lat, node_lng)
+            if off_road_m <= MAX_CUSTOMER_OFF_ROAD_M:
+                break
+        _, cust_node, cust_lat, cust_lng = best
 
-        # Snap to graph nodes
+        # Snap restaurant to graph node
         rest_node = get_nearest_node(G, rest["lat"], rest["lng"])
-        cust_node = get_nearest_node(G, cust_lat, cust_lng)
 
         # Order time spread over time_span_hours
         time_offset = random.uniform(0, time_span_hours * 3600)

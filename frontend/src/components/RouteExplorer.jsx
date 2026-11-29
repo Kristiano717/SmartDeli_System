@@ -5,13 +5,18 @@ import './RouteExplorer.css';
 
 const API_URL = window.location.port === '5173' ? 'http://localhost:8000' : '';
 
-// Same corridors as the Algorithm Race, so results line up between the two views.
+// The cached road graph covers roughly a 4 km radius around central Pune, so these
+// corridors stay inside it (each endpoint is within ~100 m of a road node).
+// Kept in sync with the Algorithm Race presets.
 const CORRIDORS = [
-  { id: 'fc_viman', name: 'FC Road → Viman Nagar', from: { lat: 18.5314, lng: 73.8446 }, to: { lat: 18.5679, lng: 73.9143 } },
-  { id: 'kothrud_station', name: 'Kothrud → Pune Junction', from: { lat: 18.5074, lng: 73.8077 }, to: { lat: 18.5289, lng: 73.8744 } },
-  { id: 'kalyani_koregaon', name: 'Kalyani Nagar → Koregaon Park', from: { lat: 18.5463, lng: 73.9033 }, to: { lat: 18.5362, lng: 73.8940 } },
-  { id: 'baner_swargate', name: 'Baner → Swargate', from: { lat: 18.5590, lng: 73.7868 }, to: { lat: 18.5018, lng: 73.8636 } },
+  { id: 'fc_koregaon', name: 'FC Road → Koregaon Park', from: { lat: 18.5246, lng: 73.8413 }, to: { lat: 18.5362, lng: 73.8890 } },
+  { id: 'deccan_station', name: 'Deccan → Pune Junction', from: { lat: 18.5167, lng: 73.8406 }, to: { lat: 18.5289, lng: 73.8744 } },
+  { id: 'swargate_shivajinagar', name: 'Swargate → Shivajinagar', from: { lat: 18.5018, lng: 73.8636 }, to: { lat: 18.5314, lng: 73.8446 } },
+  { id: 'modelcolony_camp', name: 'Model Colony → Camp', from: { lat: 18.5308, lng: 73.8290 }, to: { lat: 18.5158, lng: 73.8786 } },
 ];
+
+// Above this distance a requested point is treated as off the road network.
+const OFF_NETWORK_M = 150;
 
 const ALGOS = [
   { key: 'dijkstra', name: "Dijkstra", color: '#0a84ff', kind: 'Weighted · optimal', complexity: 'O((V + E) log V)',
@@ -53,6 +58,28 @@ function ClickPicker({ active, onPick }) {
   return null;
 }
 
+// The route starts/ends at the nearest road node. Draw the marker there so it meets the
+// route; if the requested point was far from any road, also show where it was asked for.
+function Endpoint({ requested, snapped, snapM, color, label, large }) {
+  const pos = snapped || [requested.lat, requested.lng];
+  const off = snapped && snapM > OFF_NETWORK_M;
+  return (
+    <>
+      {off && (
+        <>
+          <Polyline positions={[[requested.lat, requested.lng], snapped]} pathOptions={{ color, weight: 2, dashArray: '5 6', opacity: 0.8 }} />
+          <CircleMarker center={[requested.lat, requested.lng]} radius={large ? 7 : 5} pathOptions={{ color, weight: 2, fillOpacity: 0, dashArray: '3 3' }}>
+            <Tooltip>{label} you picked: outside the road network, {(snapM / 1000).toFixed(2)} km from the nearest road</Tooltip>
+          </CircleMarker>
+        </>
+      )}
+      <CircleMarker center={pos} radius={large ? 8 : 6} pathOptions={{ color: '#fff', weight: 2, fillColor: color, fillOpacity: 1 }}>
+        <Tooltip>{off ? `${label} (nearest road)` : label}</Tooltip>
+      </CircleMarker>
+    </>
+  );
+}
+
 function AlgoMap({ algo, data, from, to, bounds, showExplored, picking, onPick, large }) {
   return (
     <MapContainer
@@ -78,13 +105,9 @@ function AlgoMap({ algo, data, from, to, bounds, showExplored, picking, onPick, 
         </>
       )}
 
-      <CircleMarker center={[from.lat, from.lng]} radius={large ? 8 : 6} pathOptions={{ color: '#fff', weight: 2, fillColor: '#32d74b', fillOpacity: 1 }}>
-        <Tooltip>Start</Tooltip>
-      </CircleMarker>
+      <Endpoint requested={from} snapped={data?.source_coords} snapM={data?.source_snap_m} color="#32d74b" label="Start" large={large} />
       {to && (
-        <CircleMarker center={[to.lat, to.lng]} radius={large ? 8 : 6} pathOptions={{ color: '#fff', weight: 2, fillColor: '#ff453a', fillOpacity: 1 }}>
-          <Tooltip>Destination</Tooltip>
-        </CircleMarker>
+        <Endpoint requested={to} snapped={data?.target_coords} snapM={data?.target_snap_m} color="#ff453a" label="Destination" large={large} />
       )}
     </MapContainer>
   );
@@ -208,6 +231,15 @@ export default function RouteExplorer({ onBack }) {
 
   const focusAlgo = ALGOS.find((a) => a.key === focused);
 
+  // Snapping is the same for every algorithm, so read it from any result.
+  const snap = results && ALGOS.map((a) => results[a.key]).find((r) => r?.source_coords);
+  const offNetwork = snap && !loading
+    ? [
+        snap.source_snap_m > OFF_NETWORK_M && `start is ${(snap.source_snap_m / 1000).toFixed(2)} km`,
+        snap.target_snap_m > OFF_NETWORK_M && `destination is ${(snap.target_snap_m / 1000).toFixed(2)} km`,
+      ].filter(Boolean)
+    : [];
+
   return (
     <div className="app dark rx-page">
       <header className="rx-header">
@@ -240,6 +272,12 @@ export default function RouteExplorer({ onBack }) {
       </div>
 
       {error && <div className="rx-error-bar">{error}</div>}
+      {offNetwork.length > 0 && (
+        <div className="rx-warn-bar">
+          Outside the road network: the {offNetwork.join(' and the ')} from the nearest road, so routes use the
+          closest road point instead (dashed line). The road graph covers about 4 km around central Pune.
+        </div>
+      )}
 
       <div className="rx-grid">
         {ALGOS.map((algo) => {

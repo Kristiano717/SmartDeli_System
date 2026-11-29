@@ -1,34 +1,36 @@
 import React, { useState, useEffect } from 'react';
 import './AlgorithmBattleModal.css';
 
+// The cached road graph covers roughly a 4 km radius around central Pune; every
+// endpoint here is within ~100 m of a road node. Kept in sync with RouteExplorer.
 const PRESET_CORRIDORS = [
   {
-    id: 'fc_viman',
-    name: 'FC Road (Shivajinagar) ➔ Viman Nagar',
-    desc: 'Dense arterial corridor through central Pune to airport district',
-    from: { lat: 18.5314, lng: 73.8446 },
-    to: { lat: 18.5679, lng: 73.9143 }
+    id: 'fc_koregaon',
+    name: 'FC Road ➔ Koregaon Park',
+    desc: 'West-to-east run across the city centre and the Mula-Mutha river',
+    from: { lat: 18.5246, lng: 73.8413 },
+    to: { lat: 18.5362, lng: 73.8890 }
   },
   {
-    id: 'kothrud_station',
-    name: 'Kothrud (Chandani Chowk) ➔ Pune Junction',
-    desc: 'West-to-East transit route connecting residential hills to rail hub',
-    from: { lat: 18.5074, lng: 73.8077 },
+    id: 'deccan_station',
+    name: 'Deccan Gymkhana ➔ Pune Junction',
+    desc: 'Old-city corridor to the main rail hub',
+    from: { lat: 18.5167, lng: 73.8406 },
     to: { lat: 18.5289, lng: 73.8744 }
   },
   {
-    id: 'kalyani_koregaon',
-    name: 'Kalyani Nagar ➔ Koregaon Park (Lane 7)',
-    desc: 'Mula-Mutha river crossing between commercial tech park & lifestyle hub',
-    from: { lat: 18.5463, lng: 73.9033 },
-    to: { lat: 18.5362, lng: 73.8940 }
+    id: 'swargate_shivajinagar',
+    name: 'Swargate ➔ Shivajinagar',
+    desc: 'South-to-north route through the dense peth lanes',
+    from: { lat: 18.5018, lng: 73.8636 },
+    to: { lat: 18.5314, lng: 73.8446 }
   },
   {
-    id: 'baner_swargate',
-    name: 'Baner Expressway ➔ Swargate ST Bus Stand',
-    desc: 'Long-distance cross-city delivery route',
-    from: { lat: 18.5590, lng: 73.7868 },
-    to: { lat: 18.5018, lng: 73.8636 }
+    id: 'modelcolony_camp',
+    name: 'Model Colony ➔ Camp (MG Road)',
+    desc: 'Longest preset: residential west to the cantonment',
+    from: { lat: 18.5308, lng: 73.8290 },
+    to: { lat: 18.5158, lng: 73.8786 }
   }
 ];
 

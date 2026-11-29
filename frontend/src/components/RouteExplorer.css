@@ -149,3 +149,13 @@
 .rx-map-large { height: min(62vh, 640px); }
 .rx-focus .rx-metrics { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 @media (max-width: 760px) { .rx-focus .rx-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+.rx-warn-bar {
+  background: rgba(255, 159, 10, 0.12);
+  border: 1px solid rgba(255, 159, 10, 0.4);
+  color: #ffb340;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  margin-bottom: 14px;
+  font-size: 13px;
+}
