@@ -23,6 +23,7 @@ function Dashboard({
   onReset,
   onCompare,
   onSwitchToDualView,
+  onOpenRouteExplorer,
   onTriggerRoadClosure,
   onTriggerTrafficSurge,
   onInjectOrder,
@@ -126,6 +127,25 @@ function Dashboard({
             onClick={onSwitchToDualView}
           >
             ⚔️ Side-by-Side Benchmark
+          </button>
+
+          <button
+            className="btn btn-dual-toggle"
+            style={{
+              background: 'linear-gradient(135deg, #bf5af2, #5e5ce6)',
+              border: 'none',
+              color: '#fff',
+              fontWeight: '700',
+              padding: '6px 13px',
+              borderRadius: '8px',
+              cursor: 'pointer',
+              fontSize: '12px',
+              boxShadow: '0 2px 10px rgba(191, 90, 242, 0.3)'
+            }}
+            onClick={onOpenRouteExplorer}
+            title="See each routing algorithm's path on its own map"
+          >
+            🗺️ Route Explorer
           </button>
 
           <div className="segmented-control">

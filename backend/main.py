@@ -19,7 +19,7 @@ ml_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ml_dir)
 
 from road_network import load_graph, get_graph_stats, get_nearest_node, get_node_coords
-from routing import find_route, floyd_warshall_subgraph
+from routing import find_route, floyd_warshall_subgraph, haversine
 from traffic import get_traffic_summary, update_traffic
 from orders import get_order_stats
 from drivers import get_driver_stats
@@ -461,6 +461,18 @@ async def compare_algorithms(from_lat: float, from_lng: float, to_lat: float, to
     source = get_nearest_node(G, from_lat, from_lng)
     target = get_nearest_node(G, to_lat, to_lng)
 
+    # Routes start and end at the nearest road-graph nodes, which can be far from the
+    # requested points when those lie outside the downloaded road network. Report the
+    # snapped points and how far they moved so the UI can show it.
+    source_coords = list(get_node_coords(G, source))
+    target_coords = list(get_node_coords(G, target))
+    snap_info = {
+        "source_coords": source_coords,
+        "target_coords": target_coords,
+        "source_snap_m": round(haversine(from_lat, from_lng, *source_coords), 1),
+        "target_snap_m": round(haversine(to_lat, to_lng, *target_coords), 1),
+    }
+
     results = {}
     algorithms = ["dijkstra", "astar", "bfs", "dfs", "greedy", "bellman_ford"]
 
@@ -478,7 +490,8 @@ async def compare_algorithms(from_lat: float, from_lng: float, to_lat: float, to
             "algorithm": algo,
             "path_coords": result.get("path_coords", []),
             "explored_coords": result.get("explored_coords", [])[:800],
-            "error": result.get("error", None)
+            "error": result.get("error", None),
+            **snap_info,
         }
 
     return results

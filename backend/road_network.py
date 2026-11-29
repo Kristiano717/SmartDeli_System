@@ -207,8 +207,45 @@ def load_graph(city_name="Pune, India"):
     return _graph
 
 
+_node_index_cache = {}
+
+
+def _node_index(G):
+    """KD-tree over node positions, built once per graph (or None without scipy).
+
+    ox.nearest_nodes on an unprojected graph needs scikit-learn's BallTree and
+    otherwise raises, which sent every lookup to the linear scan below: about a
+    second per call on the Pune graph. Longitude is scaled by cos(latitude) so
+    Euclidean distance in the tree matches ground distance closely at city scale.
+    """
+    key = id(G)
+    cached = _node_index_cache.get(key)
+    if cached is not None and cached[0] is G and cached[1] == G.number_of_nodes():
+        return cached[2], cached[3], cached[4]
+    try:
+        from scipy.spatial import cKDTree
+    except ImportError:
+        return None
+    nodes = list(G.nodes)
+    if not nodes:
+        return None
+    lats = [float(G.nodes[n].get("y", 0)) for n in nodes]
+    lng_scale = math.cos(math.radians(sum(lats) / len(lats)))
+    points = [(lat, float(G.nodes[n].get("x", 0)) * lng_scale) for n, lat in zip(nodes, lats)]
+    tree = cKDTree(points)
+    _node_index_cache.clear()  # only the current graph is ever queried
+    _node_index_cache[key] = (G, G.number_of_nodes(), tree, nodes, lng_scale)
+    return tree, nodes, lng_scale
+
+
 def get_nearest_node(G, lat, lng):
     """Find the nearest graph node to given coordinates."""
+    index = _node_index(G)
+    if index is not None:
+        tree, nodes, lng_scale = index
+        _, i = tree.query((lat, lng * lng_scale))
+        return nodes[int(i)]
+
     if ox is not None:
         try:
             return ox.nearest_nodes(G, lng, lat)
