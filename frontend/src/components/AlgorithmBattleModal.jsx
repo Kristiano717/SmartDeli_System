@@ -316,7 +316,6 @@ function AlgorithmBattleModal({ isOpen, onClose }) {
 
                 {/* Viva Explanation */}
                 <div className="card-viva-box">
-                  <span className="viva-title">🎓 Viva Defence:</span>
                   <p className="viva-desc">{meta.vivaNote}</p>
                 </div>
               </div>
