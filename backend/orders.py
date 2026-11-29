@@ -28,12 +28,42 @@ RESTAURANTS_FILE = os.path.join(DATA_DIR, "restaurants.csv")
 ZONE_NAMES = ["Hinjewadi", "Baner", "Kothrud", "Viman Nagar", "Wakad", "Kharadi"]
 
 
+# Real localities inside the central-Pune road graph, used to label OSM restaurants.
+PUNE_CENTRAL_AREAS = {
+    "Shivajinagar": (18.5314, 73.8446),
+    "Deccan Gymkhana": (18.5167, 73.8406),
+    "Model Colony": (18.5308, 73.8290),
+    "Kasba Peth": (18.5196, 73.8573),
+    "Swargate": (18.5018, 73.8636),
+    "Camp": (18.5158, 73.8786),
+    "Pune Junction": (18.5289, 73.8744),
+    "Koregaon Park": (18.5362, 73.8890),
+    "Yerawada": (18.5526, 73.8800),
+    "Erandwane": (18.5089, 73.8291),
+    "Bibwewadi": (18.4870, 73.8640),
+}
+
+
+def _nearest_pune_area(lat, lng):
+    return min(PUNE_CENTRAL_AREAS, key=lambda name: _haversine_m(lat, lng, *PUNE_CENTRAL_AREAS[name]))
+
+
 def _load_or_download_restaurants(city_name="Pune, India"):
     """Download real restaurants from OSM or load from cache."""
     clean_name = city_name.replace(", ", "_").replace(" ", "_").lower()
     rest_file = os.path.join(DATA_DIR, f"{clean_name}_restaurants.csv")
 
-    # Try pune_data first for structured restaurant data
+    # For Pune, prefer the real OSM restaurants cached from the same 4 km download as
+    # the road graph: they all sit on the network. The pune_data zones are suburbs
+    # (Hinjewadi, Wakad, Baner...) outside the graph, so riders stopped kilometres
+    # short of those restaurant markers.
+    if "pune" in city_name.lower() and os.path.exists(rest_file):
+        restaurants = pd.read_csv(rest_file).to_dict('records')
+        for r in restaurants:
+            r["zone_name"] = _nearest_pune_area(r["lat"], r["lng"])
+        return restaurants
+
+    # Fallback: hand-made pune_data zones (only used when the OSM cache is missing)
     if PUNE_DATA_AVAILABLE and "pune" in city_name.lower():
         pune_restaurants = get_all_restaurants()
         if pune_restaurants:
@@ -146,6 +176,16 @@ def generate_orders(G, num_orders=1000, time_span_hours=4, city_name="Pune, Indi
     restaurants = _load_or_download_restaurants(city_name)
     if not restaurants:
         raise ValueError(f"No restaurants available for order generation in {city_name}.")
+
+    # Skip restaurants that are far from any drivable road (inside parks, pedestrian
+    # lanes, or outside the graph) so pickups happen at the restaurant marker.
+    on_road = [
+        r for r in restaurants
+        if _haversine_m(r["lat"], r["lng"], *get_node_coords(G, get_nearest_node(G, r["lat"], r["lng"])))
+        <= MAX_CUSTOMER_OFF_ROAD_M
+    ]
+    if on_road:
+        restaurants = on_road
 
     orders = []
     base_time = datetime.now()
