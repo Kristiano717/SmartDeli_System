@@ -31,6 +31,8 @@ const ALGOS = [
     note: 'Goes deep down one branch before backtracking. Finds a route, often a long wandering one.' },
   { key: 'greedy', name: 'Greedy best-first', color: '#64d2ff', kind: 'Heuristic only · not optimal', complexity: 'O(b^m)',
     note: 'Always moves to whichever node looks closest to the goal. Fast, but can be fooled into detours.' },
+  { key: 'floyd_warshall', name: 'Floyd–Warshall', color: '#ffd60a', kind: 'All-pairs · corridor subgraph', complexity: 'O(V³)',
+    note: 'Computes shortest paths between every pair of nodes, then reads off this trip. O(V³) is far too slow for the whole map, so it runs on a band of up to 1,200 nodes along the straight line between the endpoints: optimal inside that band, sometimes a little longer than Dijkstra overall.' },
 ];
 
 const fmtKm = (m) => (m ? `${(m / 1000).toFixed(2)} km` : '—');
@@ -40,11 +42,19 @@ function FitBounds({ bounds }) {
   const map = useMap();
   useEffect(() => {
     if (!bounds) return;
-    // The container may still be settling its size when this first runs.
-    const fit = () => { map.invalidateSize(); map.fitBounds(bounds, { padding: [20, 20] }); };
+    // The container can have no size yet (still laying out, or the page opened in a
+    // background tab); fitting then zooms all the way in. Refit whenever it resizes.
+    const container = map.getContainer();
+    const fit = () => {
+      if (!container.clientWidth || !container.clientHeight) return;
+      map.invalidateSize();
+      map.fitBounds(bounds, { padding: [20, 20] });
+    };
     fit();
     const t = setTimeout(fit, 150);
-    return () => clearTimeout(t);
+    const observer = new ResizeObserver(fit);
+    observer.observe(container);
+    return () => { clearTimeout(t); observer.disconnect(); };
   }, [map, bounds]);
   return null;
 }

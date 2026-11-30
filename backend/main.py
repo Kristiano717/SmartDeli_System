@@ -474,7 +474,7 @@ async def compare_algorithms(from_lat: float, from_lng: float, to_lat: float, to
     }
 
     results = {}
-    algorithms = ["dijkstra", "astar", "bfs", "dfs", "greedy", "bellman_ford"]
+    algorithms = ["dijkstra", "astar", "bfs", "dfs", "greedy", "bellman_ford", "floyd_warshall"]
 
     for algo in algorithms:
         start = time.time()

@@ -456,6 +456,128 @@ def bellman_ford(G, source, target):
         return {"algorithm": "bellman_ford", "error": str(e), "calc_time_ms": round((time.perf_counter() - start_time) * 1000, 2)}
 
 
+# Floyd-Warshall is O(V^3): on the full ~7,800-node graph that is ~4.7e11 steps, so
+# routing runs it on a corridor subgraph around the trip instead. SciPy's compiled
+# Floyd-Warshall takes ~0.5 s at 1,000 nodes and grows as n^3, hence the cap.
+FW_MAX_NODES = 1200
+# Corridor half-widths (metres either side of the straight source-target line) tried
+# in turn until the corridor contains a connected route.
+FW_CORRIDOR_WIDTHS_M = (400.0, 700.0, 1000.0)
+
+
+def _edge_weight(edge_data, is_multigraph):
+    """Travel-time weight of an edge, matching Dijkstra/A* (cheapest parallel edge)."""
+    if is_multigraph:
+        return min(float(d.get("travel_time", d.get("base_travel_time", 12.0))) for d in edge_data.values())
+    return float(edge_data.get("travel_time", edge_data.get("base_travel_time", 12.0)))
+
+
+def _corridor_nodes(G, source, target, half_width_m, max_nodes):
+    """Nodes within half_width_m of the straight source-target segment (a capsule),
+    closest to the segment first, capped at max_nodes."""
+    s_lat, s_lng = get_node_coords(G, source)
+    t_lat, t_lng = get_node_coords(G, target)
+    # Local flat projection in metres around the source; fine at city scale.
+    k_lat = 111320.0
+    k_lng = 111320.0 * math.cos(math.radians(s_lat))
+    tx, ty = (t_lng - s_lng) * k_lng, (t_lat - s_lat) * k_lat
+    seg_len2 = tx * tx + ty * ty
+    scored = []
+    for n, data in G.nodes(data=True):
+        px = (float(data.get("x", 0)) - s_lng) * k_lng
+        py = (float(data.get("y", 0)) - s_lat) * k_lat
+        u = 0.0 if seg_len2 == 0 else max(0.0, min(1.0, (px * tx + py * ty) / seg_len2))
+        d = math.hypot(px - u * tx, py - u * ty)
+        if d <= half_width_m:
+            scored.append((d, n))
+    scored.sort(key=lambda x: x[0])
+    nodes = [n for _, n in scored[:max_nodes]]
+    for endpoint in (source, target):
+        if endpoint not in nodes:
+            nodes.append(endpoint)
+    return nodes
+
+
+def _floyd_warshall_matrix(G, nodes):
+    """All-pairs shortest travel times over `nodes`, plus the predecessor matrix.
+
+    Uses SciPy's Floyd-Warshall: for every intermediate node k,
+    dist[i][j] = min(dist[i][j], dist[i][k] + dist[k][j]).
+    """
+    from scipy.sparse import csr_matrix
+    from scipy.sparse.csgraph import floyd_warshall as scipy_floyd_warshall
+
+    index = {node: i for i, node in enumerate(nodes)}
+    multi = G.is_multigraph()
+    best = {}
+    for u in nodes:
+        i = index[u]
+        for v, edge_data in G.adj[u].items():
+            j = index.get(v)
+            if j is None or j == i:
+                continue
+            w = max(_edge_weight(edge_data, multi), 1e-6)  # csgraph treats 0 as "no edge"
+            if w < best.get((i, j), float("inf")):
+                best[(i, j)] = w
+    n = len(nodes)
+    rows = [i for i, _ in best]
+    cols = [j for _, j in best]
+    matrix = csr_matrix((list(best.values()), (rows, cols)), shape=(n, n))
+    dist, pred = scipy_floyd_warshall(matrix, directed=True, return_predecessors=True)
+    return dist, pred, index
+
+
+def floyd_warshall(G, source, target):
+    """Floyd-Warshall all-pairs shortest paths on a corridor subgraph, read for one pair.
+
+    The corridor (a band around the straight source-target line, capped at
+    FW_MAX_NODES nodes) keeps O(V^3) tractable. Because roads outside the corridor are
+    ignored, the route can occasionally be longer than Dijkstra's; within the corridor
+    it is optimal.
+    """
+    start_time = time.perf_counter()
+    try:
+        if source not in G or target not in G:
+            raise nx.NodeNotFound(f"Source {source} or target {target} not in graph")
+
+        for half_width in FW_CORRIDOR_WIDTHS_M:
+            nodes = _corridor_nodes(G, source, target, half_width, FW_MAX_NODES)
+            dist, pred, index = _floyd_warshall_matrix(G, nodes)
+            s, t = index[source], index[target]
+            if s == t or pred[s, t] >= 0:
+                break
+        else:
+            raise nx.NetworkXNoPath(
+                f"No path between {source} and {target} inside a {FW_MAX_NODES}-node corridor."
+            )
+
+        # Walk the predecessor row back from the target.
+        path_idx = [t]
+        while path_idx[-1] != s:
+            path_idx.append(int(pred[s, path_idx[-1]]))
+        path = [nodes[i] for i in reversed(path_idx)]
+
+        calc_time = time.perf_counter() - start_time
+        distance, travel_time = _path_stats(G, path)
+        n = len(nodes)
+        return {
+            "algorithm": "floyd_warshall",
+            "path_nodes": path,
+            "path_coords": _path_to_coords(G, path),
+            # Every corridor node takes part in the all-pairs computation.
+            "explored_coords": [list(get_node_coords(G, node)) for node in nodes],
+            "total_distance_m": round(distance, 2),
+            "estimated_time_s": round(travel_time, 2),
+            "num_nodes": len(path),
+            "nodes_explored": n,
+            "subgraph_nodes": n,
+            "pairs_computed": n * n,
+            "calc_time_ms": round(calc_time * 1000, 2),
+        }
+    except (nx.NetworkXNoPath, nx.NodeNotFound) as e:
+        return {"algorithm": "floyd_warshall", "error": str(e), "calc_time_ms": round((time.perf_counter() - start_time) * 1000, 2)}
+
+
 def floyd_warshall_subgraph(G, nodes_subset):
     """Floyd-Warshall on a small subgraph for comparison."""
     start_time = time.perf_counter()
@@ -507,6 +629,7 @@ def find_route(G, source_node, target_node, algorithm="dijkstra", dynamic_mode=F
         "bfs": bfs,
         "dfs": dfs,
         "greedy": greedy,
+        "floyd_warshall": floyd_warshall,
     }
 
     func = algorithms.get(algorithm, dijkstra)
