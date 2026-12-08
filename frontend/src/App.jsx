@@ -2,13 +2,24 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import Dashboard from './components/Dashboard';
 import DualDashboard from './components/DualDashboard';
 import AlgorithmChart from './components/AlgorithmChart';
+import RouteExplorer from './components/RouteExplorer';
 import './App.css';
+
+const ROUTES_HASH = '#/routes';
 
 const WS_URL = 'ws://localhost:8000/ws';
 const API_URL = 'http://localhost:8000';
 
 function App() {
   const [viewMode, setViewMode] = useState('single'); // 'single' or 'dual'
+  // The Route Explorer is its own page at #/routes so it can be bookmarked or opened in a new tab.
+  const [isExplorerPage, setIsExplorerPage] = useState(window.location.hash === ROUTES_HASH);
+
+  useEffect(() => {
+    const onHashChange = () => setIsExplorerPage(window.location.hash === ROUTES_HASH);
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
   const [simState, setSimState] = useState(null);
   const [dualState, setDualState] = useState(null);
   const [isConnected, setIsConnected] = useState(false);
@@ -323,6 +334,10 @@ function App() {
     }
   };
 
+  if (isExplorerPage) {
+    return <RouteExplorer onBack={() => { window.location.hash = ''; }} />;
+  }
+
   return (
     <>
       {error && (
@@ -361,6 +376,7 @@ function App() {
           onReset={resetSimulation}
           onCompare={fetchDebugRoute}
           onSwitchToDualView={() => setViewMode('dual')}
+          onOpenRouteExplorer={() => { window.location.hash = ROUTES_HASH; }}
           onTriggerRoadClosure={triggerSingleRoadClosure}
           onTriggerTrafficSurge={triggerSingleTrafficSurge}
           onInjectOrder={injectSingleOrder}

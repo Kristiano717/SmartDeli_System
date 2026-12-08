@@ -24,10 +24,18 @@ def initialize_drivers(G, num_drivers=50):
     Create driver objects at random locations in Pune.
     """
     drivers = []
+    # Spawn on a random road node. PUNE_BOUNDS is much larger than the downloaded
+    # road graph, so random points in it often snapped to a node kilometres away while
+    # the rider marker stayed at the original off-network position.
+    nodes = list(G.nodes)
     for i in range(num_drivers):
-        lat = random.uniform(PUNE_BOUNDS["south"] + 0.02, PUNE_BOUNDS["north"] - 0.02)
-        lng = random.uniform(PUNE_BOUNDS["west"] + 0.02, PUNE_BOUNDS["east"] - 0.02)
-        node = get_nearest_node(G, lat, lng)
+        if nodes:
+            node = random.choice(nodes)
+            lat, lng = float(G.nodes[node]["y"]), float(G.nodes[node]["x"])
+        else:
+            lat = random.uniform(PUNE_BOUNDS["south"] + 0.02, PUNE_BOUNDS["north"] - 0.02)
+            lng = random.uniform(PUNE_BOUNDS["west"] + 0.02, PUNE_BOUNDS["east"] - 0.02)
+            node = get_nearest_node(G, lat, lng)
 
         driver = {
             "driver_id": f"DRV-{i+1:03d}",
