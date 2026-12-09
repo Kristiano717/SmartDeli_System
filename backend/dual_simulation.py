@@ -5,6 +5,7 @@ running on the EXACT same initial orders, drivers, and road network for direct A
 """
 import copy
 import asyncio
+import random
 import time
 from simulation import SimulationEngine
 from road_network import load_graph
@@ -76,10 +77,16 @@ class DualSimulationEngine:
         self.optimized.routing_mode = "dynamic"
         self.optimized.manual_algorithm = "astar"
 
-        # Apply initial traffic to both graphs
-        from traffic import update_traffic
-        update_traffic(self.baseline.graph)
-        update_traffic(self.optimized.graph)
+        # Same traffic seed on both sides, so every traffic update is identical
+        from traffic import update_traffic, reopen_roads
+        traffic_seed = random.randrange(2**32)
+        for engine in (self.baseline, self.optimized):
+            engine.sim_time_s = 0.0
+            engine.closed_roads = []
+            engine.last_reroute_event = None
+            engine.traffic_rng = random.Random(traffic_seed)
+            reopen_roads(engine.graph)
+            update_traffic(engine.graph, rng=engine.traffic_rng)
 
         print("[DUAL-SIM] Initialization complete. Both engines synchronized.")
 
@@ -94,13 +101,10 @@ class DualSimulationEngine:
         closures = self.optimized.trigger_road_closure(num_closures=num_closures)
         
         # Apply same closures to baseline graph, but baseline does NOT re-route dynamically
-        from traffic import simulate_road_closures
+        from traffic import close_road
         for u, v in closures:
             if self.baseline.graph.has_edge(u, v):
-                # Baseline traffic suffers massive latency penalty
-                for key in self.baseline.graph[u][v]:
-                    self.baseline.graph[u][v][key]["travel_time"] = 1000000.0
-                    self.baseline.graph[u][v][key]["weight"] = 1000000.0
+                close_road(self.baseline.graph, u, v)
         
         self.baseline.closed_roads = copy.deepcopy(self.optimized.closed_roads)
         return closures
@@ -109,13 +113,11 @@ class DualSimulationEngine:
         """Applies traffic congestion surge across key corridors to test dynamic vs static response."""
         surged = self.optimized.trigger_traffic_surge(num_edges=num_edges)
         
-        # Apply same traffic penalty to baseline edges (baseline does NOT re-route around congestion)
+        # Copy the surged edges exactly (baseline does NOT re-route around congestion)
         for u, v in surged:
             if self.baseline.graph.has_edge(u, v):
-                for key in self.baseline.graph[u][v]:
-                    base_time = self.baseline.graph[u][v][key].get("base_travel_time", 12)
-                    self.baseline.graph[u][v][key]["travel_time"] = base_time * 2.8
-                    self.baseline.graph[u][v][key]["traffic_level"] = "high"
+                for key, data in self.optimized.graph[u][v].items():
+                    self.baseline.graph[u][v][key].update(data)
         return surged
 
     def inject_order(self):
@@ -124,6 +126,8 @@ class DualSimulationEngine:
         
         # Add to baseline as well so both simulations process the same workload
         base_order = copy.deepcopy(opt_order)
+        # The optimized side has already assigned it; the baseline must start fresh
+        base_order.update(status="pending", assigned_driver=None, batch_id=None)
         self.baseline.orders.insert(self.baseline.orders_released, base_order)
         self.baseline.orders_released += 1
         self.baseline._run_batching()
@@ -144,7 +148,8 @@ class DualSimulationEngine:
         
         base_time = base_state["metrics"].get("avg_delivery_time_min", 0.0)
         opt_time = opt_state["metrics"].get("avg_delivery_time_min", 0.0)
-        time_saved_min = round(base_time - opt_time, 1)
+        # Comparable only once both sides have delivered something
+        time_saved_min = round(base_time - opt_time, 1) if base_time and opt_time else 0.0
         
         return {
             "mode": "dual",
