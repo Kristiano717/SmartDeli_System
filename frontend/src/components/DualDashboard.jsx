@@ -116,16 +116,16 @@ function DualDashboard({
           <div className="score-card">
             <span className="score-label">📏 Distance Saved</span>
             <div className={`score-value ${delta.dist_saved_pct > 0 ? 'positive' : ''}`}>
-              {delta.dist_saved_pct > 0 ? `-${delta.dist_saved_pct}%` : `${delta.dist_saved_pct}%`}
-              <span className="score-unit">({Math.abs(delta.dist_saved_km)} km)</span>
+              {delta.dist_saved_pct > 0 ? '-' : delta.dist_saved_pct < 0 ? '+' : ''}{Math.abs(delta.dist_saved_pct)}%
+              <span className="score-unit">({Math.abs(delta.dist_saved_km)} km{delta.dist_saved_km < 0 ? ' more' : ''})</span>
             </div>
           </div>
 
           <div className="score-card">
             <span className="score-label">⏱️ Avg Delivery Time</span>
             <div className={`score-value ${delta.time_saved_min > 0 ? 'positive' : ''}`}>
-              {delta.time_saved_min > 0 ? `-${delta.time_saved_min}m` : `${delta.time_saved_min}m`}
-              <span className="score-unit">faster</span>
+              {delta.time_saved_min > 0 ? '-' : delta.time_saved_min < 0 ? '+' : ''}{Math.abs(delta.time_saved_min)}m
+              <span className="score-unit">{delta.time_saved_min < 0 ? 'slower' : 'faster'}</span>
             </div>
           </div>
 

@@ -26,13 +26,33 @@ TRAFFIC_WEIGHTS = {
 }
 
 
-def update_traffic(G, seed=None):
+def close_road(G, u, v):
+    """Block every edge from u to v, including parallel ones."""
+    edges = G[u][v].values() if G.is_multigraph() else [G[u][v]]
+    for data in edges:
+        data["traffic_level"] = "closed"
+        data["traffic_multiplier"] = 1000.0  # Huge penalty
+        data["travel_time"] = 1000000.0      # Effectively infinite
+
+
+def reopen_roads(G):
+    """Lift all closures (the loaded road graph is cached between runs)."""
+    for u, v, data in G.edges(data=True):
+        if data.get("traffic_level") == "closed":
+            data["traffic_level"] = "low"
+            data["traffic_multiplier"] = 1.0
+            data["travel_time"] = data.get("base_travel_time", 12)
+
+
+def update_traffic(G, seed=None, rng=None):
     """
     Randomly assign traffic levels to all edges.
     Updates travel_time = base_travel_time * multiplier.
     """
-    if seed is not None:
-        random.seed(seed)
+    if rng is None:
+        if seed is not None:
+            random.seed(seed)
+        rng = random
 
     levels = list(TRAFFIC_LEVELS.keys())
     weights = [TRAFFIC_WEIGHTS[l] for l in levels]
@@ -40,7 +60,10 @@ def update_traffic(G, seed=None):
     updated_count = {"low": 0, "medium": 0, "high": 0}
 
     for u, v, data in G.edges(data=True):
-        level = random.choices(levels, weights=weights, k=1)[0]
+        # Draw even for closed roads so graphs sharing a seed stay in step.
+        level = rng.choices(levels, weights=weights, k=1)[0]
+        if data.get("traffic_level") == "closed":
+            continue
         multiplier = TRAFFIC_LEVELS[level]
         data["traffic_level"] = level
         data["traffic_multiplier"] = multiplier
@@ -99,6 +122,8 @@ def update_traffic_for_time(G, hour_of_day):
 
     for u, v, data in G.edges(data=True):
         level = random.choices(levels, weights=w, k=1)[0]
+        if data.get("traffic_level") == "closed":
+            continue
         multiplier = TRAFFIC_LEVELS[level]
         data["traffic_level"] = level
         data["traffic_multiplier"] = multiplier
@@ -120,10 +145,8 @@ def simulate_road_closures(G, num_closures=3):
     # Pick random edges to close
     closures = random.sample(edges, min(num_closures, len(edges)))
     
-    for u, v, data in closures:
-        data["traffic_level"] = "closed"
-        data["traffic_multiplier"] = 1000.0  # Huge penalty
-        data["travel_time"] = 1000000.0      # Effectively infinite
+    for u, v, _ in closures:
+        close_road(G, u, v)
         closed_edges.append((u, v))
         
     return closed_edges
@@ -134,7 +157,7 @@ def simulate_traffic_surge(G, num_edges=25, factor=2.5):
     Simulates sudden acute traffic congestion on key road segments.
     Multiplies travel time by factor to prompt dynamic re-routing around jams.
     """
-    edges = list(G.edges(data=True))
+    edges = [e for e in G.edges(data=True) if e[2].get("traffic_level") != "closed"]
     if not edges:
         return []
     

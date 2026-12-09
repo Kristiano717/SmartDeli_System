@@ -9,7 +9,7 @@ import math
 from datetime import datetime
 
 from road_network import load_graph, get_node_coords
-from traffic import update_traffic, get_traffic_summary
+from traffic import update_traffic, get_traffic_summary, reopen_roads
 from orders import generate_orders, get_order_stats
 from batching import batch_orders, KMeansBatching
 from drivers import initialize_drivers, assign_drivers_to_batches, get_driver_stats, GreedyNearestAssignment
@@ -38,6 +38,8 @@ class SimulationEngine:
             "tick": 0,
         }
         self._delivery_times = []
+        self.sim_time_s = 0.0  # Simulated clock, used to time deliveries
+        self.traffic_rng = random.Random()
         self._ws_clients = set()
         self._orders_per_tick = 10  # Release 10 orders per tick
         
@@ -74,11 +76,13 @@ class SimulationEngine:
         self.drivers = initialize_drivers(self.graph, num_drivers=num_drivers)
 
         print("[SIM] Applying initial traffic conditions...")
-        update_traffic(self.graph)
+        reopen_roads(self.graph)
+        update_traffic(self.graph, rng=self.traffic_rng)
 
         self.orders_released = 0
         self.tick_count = 0
         self._delivery_times = []
+        self.sim_time_s = 0.0
         print("[SIM] Initialization complete.")
 
     def _release_orders(self):
@@ -90,6 +94,8 @@ class SimulationEngine:
             return 0
 
         released = end - start
+        for order in self.orders[start:end]:
+            order["released_at_s"] = self.sim_time_s
         self.orders_released = end
         return released
 
@@ -247,6 +253,8 @@ class SimulationEngine:
         # At 1x speed (tick_delay ~0.8s), covers ~80-120m per tick (2-3 road intersections)
         sim_scale = max(1.0, 0.8 / max(0.05, self.tick_delay))
         target_dist_per_tick = max(60.0, base_speed_mps * 6.0 * sim_scale)
+        # Each tick covers 6 simulated seconds of riding at 1x speed
+        self.sim_time_s += 6.0 * sim_scale
 
         for driver in self.drivers:
             if driver["status"] in ("delivering", "picking") and driver["route_coords"]:
@@ -342,6 +350,7 @@ class SimulationEngine:
                 elif stop.get("type") == "delivery" and order.get("status") != "delivered":
                     order["status"] = "delivered"
                     driver["stats"]["deliveries_completed"] += 1
+                    self._delivery_times.append(self.sim_time_s - order.get("released_at_s", 0.0))
 
     def trigger_road_closure(self, num_closures=3):
         """Simulates unexpected road closures and forces active drivers to re-route."""
@@ -390,7 +399,8 @@ class SimulationEngine:
             "customer_lat": d_coords[0],
             "customer_lng": d_coords[1],
             "status": "pending",
-            "is_priority": True
+            "is_priority": True,
+            "released_at_s": self.sim_time_s,
         }
         
         existing_route_drivers = {
@@ -564,7 +574,7 @@ class SimulationEngine:
 
         # 2. Update traffic (every 5 ticks)
         if self.tick_count % 5 == 0:
-            traffic_counts = update_traffic(self.graph)
+            update_traffic(self.graph, rng=self.traffic_rng)
             # Recompute active routes dynamically only if road closures or obstructions directly affect active riders
             if self.routing_mode == "dynamic" and self.closed_roads:
                 self.recalculate_active_routes(reason="Road Obstruction Encountered", traffic_level=1.4, only_affected=True)
